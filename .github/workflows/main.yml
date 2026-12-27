@@ -212,7 +212,19 @@ jobs:
           ln -sf /usr/local/bin/ldid "$THEOS/toolchain/linux/iphone/bin/ldid"
           ls -la "$THEOS/toolchain/linux/iphone/bin"
           sudo ln -sf "$(readlink -f "$THEOS/toolchain/linux/iphone/bin/ld64")" /usr/local/bin/ld64
-          echo "ADDITIONAL_LDFLAGS=-fuse-ld=$(command -v ld64.lld) -Wl,-platform_version,ios,13.0,13.0" >> "$GITHUB_ENV"
+          cat > /tmp/avail_compat.m <<'EOF'
+          #import <Foundation/Foundation.h>
+          #include <stdint.h>
+          #include <stdbool.h>
+          bool __isPlatformVersionAtLeast(uint32_t platform, uint32_t version) {
+              (void)platform;
+              NSOperatingSystemVersion v = [[NSProcessInfo processInfo] operatingSystemVersion];
+              uint32_t cur = ((uint32_t)v.majorVersion << 16) | ((uint32_t)v.minorVersion << 8) | (uint32_t)v.patchVersion;
+              return cur >= version;
+          }
+          EOF
+          "$THEOS/toolchain/linux/iphone/bin/clang" -target arm64-apple-ios13.0 -isysroot "$THEOS/sdks/iPhoneOS16.5.sdk" -c /tmp/avail_compat.m -o /tmp/avail_compat.o
+          echo "ADDITIONAL_LDFLAGS=-fuse-ld=$(command -v ld64.lld) -Wl,-platform_version,ios,13.0,13.0 /tmp/avail_compat.o" >> "$GITHUB_ENV"
           echo "$THEOS/toolchain/linux/iphone/bin" >> "$GITHUB_PATH"
 
       - name: Build and Inject Tweak
