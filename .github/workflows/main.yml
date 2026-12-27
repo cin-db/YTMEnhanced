@@ -59,18 +59,20 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y clang make git perl python3 python3-pip pipx file curl dpkg-dev fakeroot llvm
-          if command -v ldid >/dev/null 2>&1; then
-            echo "ldid from apt/base: $(command -v ldid)"
-          elif sudo apt-get install -y ldid && command -v ldid >/dev/null 2>&1; then
-            echo "ldid installed via apt: $(command -v ldid)"
+          sudo apt-get install -y clang g++ make git perl python3 python3-pip pipx file curl dpkg-dev fakeroot llvm pkg-config libplist-dev libssl-dev
+          echo "building ldid from ProcursusTeam source"
+          git clone --depth 1 https://github.com/ProcursusTeam/ldid /tmp/ldid-src
+          if pkg-config --exists libplist-2.0; then
+            PLIST_CFLAGS="$(pkg-config --cflags libplist-2.0)"
+            PLIST_LIBS="$(pkg-config --libs libplist-2.0)"
           else
-            echo "building ldid from Procursus source"
-            git clone --depth 1 https://github.com/Procursus/ldid /tmp/ldid-src
-            make -C /tmp/ldid-src -j"$(nproc)"
-            sudo cp /tmp/ldid-src/ldid /usr/local/bin/ldid
+            PLIST_CFLAGS="$(pkg-config --cflags libplist)"
+            PLIST_LIBS="$(pkg-config --libs libplist)"
           fi
-          ldid -v || ldid --version || true
+          make -C /tmp/ldid-src -j"$(nproc)" VERSION=2.1.5-procursus8 \
+            LIBPLIST_INCLUDES="$PLIST_CFLAGS" LIBPLIST_LIBS="$PLIST_LIBS"
+          sudo install -m755 /tmp/ldid-src/ldid /usr/local/bin/ldid
+          ldid 2>&1 | head -3 || true
           clang --version | head -1
           make --version | head -1
 
