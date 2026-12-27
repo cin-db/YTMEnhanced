@@ -1,7 +1,7 @@
 name: Build and Release YTMEnhanced
 on:
   workflow_dispatch:
-    inputs: 
+    inputs:
       ipa_url:
         description: "URL to the decrypted IPA file"
         default: ""
@@ -39,7 +39,7 @@ concurrency:
 jobs:
   build:
     name: Build YTMEnhanced
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     permissions:
       contents: write
 
@@ -56,13 +56,28 @@ jobs:
           exclude_inputs: bundle_id,display_name
 
       - name: Install Dependencies
-        run: brew install make ldid pipx
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y clang make git perl python3 python3-pip pipx file curl dpkg-dev fakeroot llvm
+          if command -v ldid >/dev/null 2>&1; then
+            echo "ldid from apt/base: $(command -v ldid)"
+          elif sudo apt-get install -y ldid && command -v ldid >/dev/null 2>&1; then
+            echo "ldid installed via apt: $(command -v ldid)"
+          else
+            echo "building ldid from Procursus source"
+            git clone --depth 1 https://github.com/Procursus/ldid /tmp/ldid-src
+            make -C /tmp/ldid-src -j"$(nproc)"
+            sudo cp /tmp/ldid-src/ldid /usr/local/bin/ldid
+          fi
+          ldid -v || ldid --version || true
+          clang --version | head -1
+          make --version | head -1
 
       - name: Set PATH environment variables
         run: |
-          echo "$(brew --prefix make)/libexec/gnubin" >> $GITHUB_PATH
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
-          echo "THEOS=${{ github.workspace }}/theos" >> $GITHUB_ENV
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "THEOS=${{ github.workspace }}/theos" >> "$GITHUB_ENV"
 
       - name: Cache Theos
         id: theos
@@ -91,12 +106,13 @@ jobs:
           git sparse-checkout set --no-cone iPhoneOS16.5.sdk
           git checkout
           mkdir -p "$THEOS/sdks"
-          mv *.sdk $THEOS/sdks
+          mv *.sdk "$THEOS/sdks"
 
       - name: Install cyan
         run: |
           export PATH="$HOME/.local/bin:$PATH"
           pipx install --force https://github.com/asdfzxcvbn/pyzule-rw/archive/main.zip
+          cyan --help | head -5 || true
 
       - name: Download YouTube Music
         env:
@@ -169,8 +185,8 @@ jobs:
         id: ipa
         run: |
           set -euo pipefail
-          echo "sha256=$(shasum -a 256 YTMEnhanced.ipa | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          echo "size=$(stat -f%z YTMEnhanced.ipa)" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum YTMEnhanced.ipa | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          echo "size=$(stat -c%s YTMEnhanced.ipa)" >> "$GITHUB_OUTPUT"
 
       - name: Upload IPA Artifact
         id: upload_ipa
