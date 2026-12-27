@@ -212,10 +212,12 @@ jobs:
           ln -sf /usr/local/bin/ldid "$THEOS/toolchain/linux/iphone/bin/ldid"
           ls -la "$THEOS/toolchain/linux/iphone/bin"
           sudo ln -sf "$(readlink -f "$THEOS/toolchain/linux/iphone/bin/ld64")" /usr/local/bin/ld64
-          echo "ADDITIONAL_LDFLAGS=-fuse-ld=$(command -v ld64.lld)" >> "$GITHUB_ENV"
+          echo "ADDITIONAL_LDFLAGS=-fuse-ld=$(command -v ld64.lld) -Wl,-platform_version,ios,13.0,13.0" >> "$GITHUB_ENV"
           echo "$THEOS/toolchain/linux/iphone/bin" >> "$GITHUB_PATH"
 
       - name: Build and Inject Tweak
+        env:
+          MAKEFLAGS: V=1
         run: |
           cd main
           THEOS="${{ github.workspace }}/theos" CYAN=cyan scripts/build_sideload_ipa.sh \
