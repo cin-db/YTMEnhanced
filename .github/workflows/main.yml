@@ -1,7 +1,7 @@
 name: Build and Release YTMEnhanced
 on:
   workflow_dispatch:
-    inputs:
+    inputs: 
       ipa_url:
         description: "URL to the decrypted IPA file"
         default: ""
@@ -39,7 +39,7 @@ concurrency:
 jobs:
   build:
     name: Build YTMEnhanced
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     permissions:
       contents: write
 
@@ -56,30 +56,13 @@ jobs:
           exclude_inputs: bundle_id,display_name
 
       - name: Install Dependencies
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y clang g++ make git perl python3 python3-pip pipx file curl dpkg-dev fakeroot llvm lld pkg-config libplist-dev libssl-dev
-          echo "building ldid from ProcursusTeam source"
-          git clone --depth 1 https://github.com/ProcursusTeam/ldid /tmp/ldid-src
-          if pkg-config --exists libplist-2.0; then
-            PLIST_CFLAGS="$(pkg-config --cflags libplist-2.0)"
-            PLIST_LIBS="$(pkg-config --libs libplist-2.0)"
-          else
-            PLIST_CFLAGS="$(pkg-config --cflags libplist)"
-            PLIST_LIBS="$(pkg-config --libs libplist)"
-          fi
-          make -C /tmp/ldid-src -j"$(nproc)" VERSION=2.1.5-procursus8 \
-            LIBPLIST_INCLUDES="$PLIST_CFLAGS" LIBPLIST_LIBS="$PLIST_LIBS"
-          sudo install -m755 /tmp/ldid-src/ldid /usr/local/bin/ldid
-          ldid 2>&1 | head -3 || true
-          clang --version | head -1
-          make --version | head -1
+        run: brew install make ldid pipx
 
       - name: Set PATH environment variables
         run: |
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          echo "THEOS=${{ github.workspace }}/theos" >> "$GITHUB_ENV"
+          echo "$(brew --prefix make)/libexec/gnubin" >> $GITHUB_PATH
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+          echo "THEOS=${{ github.workspace }}/theos" >> $GITHUB_ENV
 
       - name: Cache Theos
         id: theos
@@ -108,13 +91,12 @@ jobs:
           git sparse-checkout set --no-cone iPhoneOS16.5.sdk
           git checkout
           mkdir -p "$THEOS/sdks"
-          mv *.sdk "$THEOS/sdks"
+          mv *.sdk $THEOS/sdks
 
       - name: Install cyan
         run: |
           export PATH="$HOME/.local/bin:$PATH"
           pipx install --force https://github.com/asdfzxcvbn/pyzule-rw/archive/main.zip
-          cyan --help | head -5 || true
 
       - name: Download YouTube Music
         env:
@@ -174,62 +156,7 @@ jobs:
             exit 1
           fi
 
-      - name: Setup Linux toolchain symlinks
-        run: |
-          set -uo pipefail
-          mkdir -p "$THEOS/toolchain/linux/iphone/bin"
-          link_tool() {
-            local name="$1"; shift
-            for c in "$@"; do
-              if command -v "$c" >/dev/null 2>&1; then
-                ln -sf "$(command -v "$c")" "$THEOS/toolchain/linux/iphone/bin/$name"
-                echo "$name -> $c ($(command -v "$c"))"
-                return 0
-              fi
-              for d in /usr/lib/llvm-*/bin; do
-                if [ -x "$d/$c" ]; then
-                  ln -sf "$d/$c" "$THEOS/toolchain/linux/iphone/bin/$name"
-                  echo "$name -> $d/$c"
-                  return 0
-                fi
-              done
-            done
-            echo "::warning::no candidate found for toolchain tool: $name"
-            return 0
-          }
-          link_tool clang clang clang-21 clang-20 clang-19 clang-18 clang-17
-          link_tool clang++ clang++ clang++-21 clang++-20 clang++-19 clang++-18 clang++-17
-          link_tool ld64 ld64 ld64.lld ld64.lld-21 ld64.lld-20 ld64.lld-19 ld64.lld-18 ld64.lld-17
-          link_tool ld ld.lld ld.lld-21 ld.lld-20 ld.lld-19 ld.lld-18 ld.lld-17
-          link_tool ar llvm-ar llvm-ar-21 llvm-ar-20 llvm-ar-19 llvm-ar-18 llvm-ar-17 ar
-          link_tool ranlib llvm-ranlib llvm-ranlib-21 llvm-ranlib-20 llvm-ranlib-19 llvm-ranlib-18 llvm-ranlib-17 ranlib
-          link_tool strip llvm-strip llvm-strip-21 llvm-strip-20 llvm-strip-19 llvm-strip-18 llvm-strip-17 strip
-          link_tool dsymutil dsymutil dsymutil-21 dsymutil-20 dsymutil-19 dsymutil-18 llvm-dsymutil llvm-dsymutil-21
-          link_tool nm llvm-nm llvm-nm-21 llvm-nm-20 llvm-nm-19 llvm-nm-18 llvm-nm-17 nm
-          link_tool otool llvm-otool llvm-otool-21 llvm-otool-20 llvm-otool-19 llvm-otool-18 llvm-otool-17 otool
-          link_tool lipo llvm-lipo llvm-lipo-21 llvm-lipo-20 llvm-lipo-19 llvm-lipo-18 llvm-lipo-17 lipo
-          link_tool libtool llvm-libtool-darwin llvm-libtool-darwin-21 llvm-libtool-darwin-20 llvm-libtool-darwin-19 llvm-libtool-darwin-18 llvm-libtool-darwin-17
-          ln -sf /usr/local/bin/ldid "$THEOS/toolchain/linux/iphone/bin/ldid"
-          ls -la "$THEOS/toolchain/linux/iphone/bin"
-          sudo ln -sf "$(readlink -f "$THEOS/toolchain/linux/iphone/bin/ld64")" /usr/local/bin/ld64
-          cat > /tmp/avail_compat.m <<'EOF'
-          #import <Foundation/Foundation.h>
-          #include <stdint.h>
-          #include <stdbool.h>
-          bool __isPlatformVersionAtLeast(uint32_t platform, uint32_t version) {
-              (void)platform;
-              NSOperatingSystemVersion v = [[NSProcessInfo processInfo] operatingSystemVersion];
-              uint32_t cur = ((uint32_t)v.majorVersion << 16) | ((uint32_t)v.minorVersion << 8) | (uint32_t)v.patchVersion;
-              return cur >= version;
-          }
-          EOF
-          "$THEOS/toolchain/linux/iphone/bin/clang" -target arm64-apple-ios13.0 -isysroot "$THEOS/sdks/iPhoneOS16.5.sdk" -c /tmp/avail_compat.m -o /tmp/avail_compat.o
-          echo "ADDITIONAL_LDFLAGS=-fuse-ld=$(command -v ld64.lld) -Wl,-platform_version,ios,13.0,13.0 /tmp/avail_compat.o" >> "$GITHUB_ENV"
-          echo "$THEOS/toolchain/linux/iphone/bin" >> "$GITHUB_PATH"
-
       - name: Build and Inject Tweak
-        env:
-          MAKEFLAGS: V=1
         run: |
           cd main
           THEOS="${{ github.workspace }}/theos" CYAN=cyan scripts/build_sideload_ipa.sh \
@@ -242,8 +169,8 @@ jobs:
         id: ipa
         run: |
           set -euo pipefail
-          echo "sha256=$(sha256sum YTMEnhanced.ipa | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          echo "size=$(stat -c%s YTMEnhanced.ipa)" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(shasum -a 256 YTMEnhanced.ipa | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          echo "size=$(stat -f%z YTMEnhanced.ipa)" >> "$GITHUB_OUTPUT"
 
       - name: Upload IPA Artifact
         id: upload_ipa
